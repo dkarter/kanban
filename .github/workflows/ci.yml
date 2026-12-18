@@ -7,17 +7,28 @@
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 name: CI
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Never cancel a run on main: its docker job pushes the image.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   compile:
     name: Compile
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       MIX_ENV: test
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Elixir
         uses: ./.github/actions/setup-elixir
@@ -30,11 +41,14 @@ jobs:
   xref:
     name: Xref cyclical compile deps
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       MIX_ENV: test
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Elixir
         uses: ./.github/actions/setup-elixir
@@ -47,11 +61,12 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       MIX_ENV: test
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_USER: postgres
@@ -64,7 +79,9 @@ jobs:
           --health-retries 5
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Elixir
         uses: ./.github/actions/setup-elixir
@@ -77,11 +94,14 @@ jobs:
   format:
     name: Format
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       MIX_ENV: test
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Elixir
         uses: ./.github/actions/setup-elixir
@@ -94,11 +114,14 @@ jobs:
   unused-deps:
     name: Check for unused deps
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       MIX_ENV: test
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Elixir
         uses: ./.github/actions/setup-elixir
@@ -111,9 +134,12 @@ jobs:
   lint-elixir:
     name: Lint Elixir
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Elixir
         uses: ./.github/actions/setup-elixir
@@ -126,12 +152,26 @@ jobs:
   lint-yaml:
     name: Lint Yaml
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup runtime deps with mise
-        uses: jdx/mise-action@v2
+        uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
 
       - name: Lint
         run: task ci:lint:yaml -- -f github
+
+  docker:
+    name: Docker image
+    needs: [compile, xref, test, format, unused-deps, lint-elixir, lint-yaml]
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    uses: ./.github/workflows/docker.yml
